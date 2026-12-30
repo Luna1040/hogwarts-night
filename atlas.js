@@ -1,4 +1,6 @@
-import {lexicon,locate,replay,sceneVoice} from './scene.js?v=1.0.0';
+import {journey} from './journey.js?v=1.1.0';
+import {castIndex} from './people.js?v=1.1.0';
+import {lexicon,locate,replay,sceneVoice} from './scene.js?v=1.1.0';
 
 const wantRoute=/怎么走|怎么去|在哪|找不到|通往|带路|带我去|通道|问路|经过哪里|怎么到|去哪里|方向|路线|往哪|如何去|从哪|怎么进|什么地方/u;
 const wantNext=/附近|旁边|周围|周边|逛逛|四周|选择|接着去|有哪|去处|能去|还有哪|能做什么|有什么|可以去哪|哪几家|还有什么|转转|有什么店|下一站|看看周围/u;
@@ -7,22 +9,29 @@ const quiet=/空无一人|没有别人|只有我一人|我独处|别打扰|不�
 const has=(t,keys)=>keys.some(x=>t.includes(x));
 export function makeAtlas(book){
     const {places,goods,clues,periods,guide}=book;
-    if(book.schema!==1||!places.length||!goods.length||places.length+goods.length>1800)throw Error('资料版本不匹配');
+    if(book.schema!==2||!places.length||!goods.length||places.length+goods.length>1800)throw Error('资料版本不匹配');
     const all=[...places,...goods].map((v,id)=>({...v,id})), byName=new Map(all.map(v=>[v.n,v]));
     const matchPlace=lexicon(all.slice(0,places.length)),scanItems=lexicon(all.slice(places.length));
     const scan=text=>matchPlace(text).filter(({word,at})=>{
         const after=text.slice(at+word.length);
         return !/^(?:之遗|校袍|录取通知书|入学信|许可表|同意书|车票|特快车票|一段校史)/u.test(after);
     });
+    const selectCast=castIndex(book,scan,scanItems);
     return (messages,meta={})=>{
-        const {history}=replay(messages),text=history.at(-1)||'',mask=(meta.mask||'').slice(-history.length);
-        let period=null;
-        for(let i=1;i<=Math.min(messages.length,24)&&!period;i++){
-            if(meta.mask?.at(-i)==='a')continue;
-            period=periods.find(p=>has(messages.at(-i),p.keys));
-        }
+        const recent=messages.slice(-24).map(s=>s.replace(/《(?:哈利[· ]?波特(?:与|和|之)?)?(?:魔法石|密室|火焰杯|凤凰社|混血王子|死亡圣器|阿兹卡班的囚徒)》|(?:魔法石|密室|火焰杯)(?=第[一二三四五六七八九十百零0-9]+章)/gu,' ')),roles=(meta.mask||'').slice(-recent.length);
+        const period=recent.slice().reverse().map((s,i)=>roles.at(-i-1)==='a'?null:periods.find(p=>has(s,p.keys))).find(Boolean);
+        const time={period,era:period?(period.exclude.includes('原著')?'遗产':'原著'):''};
+        const edits=meta.edits||{};
+        const {history}=replay(recent),text=history.at(-1)||'',mask=roles.slice(-history.length);
         const allowed=o=>o&&(!period||!period.exclude.includes(o.era));
         const f=locate(history,scan,mask);
+        const trip=journey(history,mask,f,scan,time);
+        if(trip){
+            f.site=byName.get(trip.place);
+            f.since=trip.since;
+            f.arrived=trip.since===history.length-1;
+            if(trip.waiting)f.direct=f.direct.filter(m=>!['特快列车包厢','霍格沃茨特快列车'].includes(m.item.n));
+        }
         let site=f.site;
         const ref=wantRoute.test(text)||f.asking, explore=wantNext.test(text);
         const legacy=history.slice(0,-1);
@@ -34,8 +43,9 @@ export function makeAtlas(book){
         function include(row,order){
             if(!row)return;
             const kind=row.id<places.length?'地点':'物品';
+            const body=edits[(kind==='地点'?'places|':'goods|')+row.n]||row.d;
             const version=row.era==='通用'?'':!allowed(row)?' · 仅供对照，不属于当前年代':' · '+row.era;
-            add(row.id,kind+'｜'+row.n,'【'+row.n+' · '+row.p+version+'】'+row.d,order);
+            add(row.id,kind+'｜'+row.n,'【'+row.n+' · '+row.p+version+'】'+body,order);
         }
         const mention=[...new Set(f.direct.map(v=>v.item))];
         const picked=[...new Set(scanItems(text).map(m=>m.item))];
@@ -60,17 +70,21 @@ export function makeAtlas(book){
         const intended=suggest.find(o=>o.id<places.length);
         let inferred=false;
         if(!site&&intended&&!ref&&!f.blocked){site=intended;inferred=true;}
-        add(5000,'常驻｜时空与视角','【叙事】'+guide+' '+(period?.note||book.fallback),1100);
+        add(5000,'常驻｜时空与视角','【时空与视角】'+guide+(period?.note||book.fallback),1100);
+        const isQuiet=history.slice(f.since).some(x=>quiet.test(x));
+        selectCast({history,time,site,frame:f,mask,quiet:isQuiet,ref,edits,add});
         if(site)include(site,1030);
         if(previous&&previous!==site)include(previous,1010);
         for(const r of mention.slice(-4))include(r,1000);
         for(const r of picked.slice(0,5))include(r,991);
         if(site&&allowed(site)){
-            const local=history.slice(f.since),isQuiet=local.some(x=>quiet.test(x));
             const arriving=f.arrived||inferred;
-            const context=isQuiet?'此处保持安静或无人，保留能观察到的环境反馈。':ref?'先给出问路或查问的结果，别替提问者动身。':inferred?'这是符合需求的去处，先说明怎么找到或由谁引见，别直接转移来客。':arriving?'入场时可选用眼前的一件小事。':'沿用交谈进度、物件归属与刚才的动作，别重复初遇。';
-            const prompt=(!ref&&!isQuiet&&(arriving||interaction.test(text)||local.length<=2||explore))?site.s:'';
-            add(6000+site.id,'互动｜'+site.n,'【'+site.n+'·现场】'+context+(prompt||'')+' '+sceneVoice,1020);
+            const context=isQuiet?'尊重本段的独处或安静要求。':ref?'问路只涉及信息，位置仍以上文为准。':inferred?'这是可供选择的地点，来客是否前往由玩家决定。':'';
+            const edited=edits['scene|'+site.n];
+            const relevant=!(time.era==='遗产'&&site.staffEra==='原著')&&!(time.era==='原著'&&site.staffEra==='遗产');
+            const [base,legacyNote]=site.s.split('《遗产》');
+            const prompt=edited||(!time.era?site.s:time.era==='遗产'&&legacyNote?'《遗产》'+legacyNote:relevant?base:'');
+            add(6000+site.id,'互动｜'+site.n,'【'+site.n+'·现场】'+context+(prompt||'')+(isQuiet||ref?'':sceneVoice),1020);
             if(ref||explore||site.menu?.length&&/点菜|菜单|有什么卖|推荐|来点|买什么|吃什么|喝什么|有什么好吃的|卖什么|橱窗/u.test(text)){
                 const nearby=site.to.map(k=>byName.get(k)).filter(allowed);
                 const display=(site.menu||[]).map(k=>byName.get(k)).filter(allowed);

@@ -59,4 +59,4 @@ export function locate(lines,find,mask=''){
     }
     return {site,since,direct,arrived,blocked,asking:ask.test(lines.at(-1)||'')};
 }
-export const sceneVoice='人在忙自己的事。有人进门或开口，先让一个合适的人用手头动作或一句合乎身份的话接住，旁人的小事能影响交谈，留给对方回应。每轮挑一两处，承接上轮的事，不重复迎客、不轮番报到。姓名、职务和秘密须有认得的理由，陌生人只凭看得见、听得到的线索判断。只写眼前，不代替玩家行动或回答。';
+export const sceneVoice='沿用已经在场的人和正在进行的交谈，按人物身份、职责与交情回应。';

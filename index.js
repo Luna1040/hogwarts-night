@@ -1,8 +1,10 @@
+import {mountEditor,getEdits} from './editor.js?v=1.1.0';
 // Only listen to the host's World Info load event. No keyboard handlers, timers for polling, or DOM observers.
 const api=globalThis.SillyTavern;
 const ctx=api?.getContext?.();
 const hook=(ctx?.eventTypes??ctx?.event_types)?.WORLDINFO_ENTRIES_LOADED;
-const version='1.0.0';
+const version='1.1.0';
+mountEditor(api,version);
 const label='霍格沃茨夜话';
 const book=label+'·按需资料 '+version;
 // Only associate each host request with the original card and chat.
@@ -53,7 +55,7 @@ function fail(){
 }
 function query(messages,meta){
     if(!worker){
-        worker=new Worker(new URL('./worker.js?v=1.0.0',import.meta.url),{type:'module',name:'HogwartsNight'});
+        worker=new Worker(new URL('./worker.js?v=1.1.0',import.meta.url),{type:'module',name:'HogwartsNight'});
         const current=worker;
         worker.onerror=()=>{if(current===worker)fail();};
         worker.onmessageerror=worker.onerror;
@@ -71,7 +73,7 @@ function query(messages,meta){
     return new Promise(resolve=>{
         const timer=setTimeout(fail,10000);
         pending.set(id,{resolve,timer});
-        worker.postMessage({id,messages,meta});
+        worker.postMessage({id,messages,meta:{...meta,edits:getEdits()}});
     });
 }
 function lastMessages(c){
@@ -123,7 +125,8 @@ async function onLore(payload){
             });
         }
         const scene=rows.find(r=>r.comment.startsWith('互动｜'))?.comment.slice(3);
-        inform(true,'随行世界书已就绪（'+version+'）。本次匹配 '+rows.length+' 条。'+(scene?'当前场景 '+scene:''));
+        const cast=rows.filter(r=>r.comment.startsWith('人物｜')).map(r=>r.comment.slice(3)).slice(0,3);
+        inform(true,'随行世界书已就绪（'+version+'）。本次匹配 '+rows.length+' 条。'+(scene?'当前场景 '+scene+'。':'')+(cast.length?'人物 '+cast.join('、'):''));
     }catch{fail();}
 }
 if(ctx?.eventSource && hook){
