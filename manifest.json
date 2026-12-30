@@ -1,0 +1,10 @@
+{
+  "display_name": "霍格沃茨夜话 · 随行世界书",
+  "author": "霍格沃茨夜话",
+  "loading_order": 99,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "version": "1.0.0",
+  "homePage": "https://github.com/Luna1040/hogwarts-night"
+}
